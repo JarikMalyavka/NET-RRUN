@@ -1,0 +1,8 @@
+# Исключаем из контекста сборки Docker
+node_modules/
+dist/
+npm-debug.log*
+*.local
+.DS_Store
+.git
+.dockerignore

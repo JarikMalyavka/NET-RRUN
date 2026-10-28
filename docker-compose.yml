@@ -1,0 +1,19 @@
+# NET-RRUN — Cyberpunk RED Toolkit
+# Production-запуск:
+#   docker compose up          # собрать образ и запустить на http://localhost:8080
+#   docker compose up -d       # в фоне
+#   docker compose down        # остановить и удалить контейнер
+
+services:
+  netrrun:
+    build:
+      context: ./netrrun
+      dockerfile: docker/Dockerfile
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
