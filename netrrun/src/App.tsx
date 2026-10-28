@@ -56,7 +56,6 @@ export default function App() {
   const [selectedId, setSelectedId] = useState('n2')
   const [mode, setMode] = useState<'gm'|'player'>(() => { const active = projectStore.projects.find(p=>p.id===projectStore.activeId); return active?.workspace==='player' || /— Погружение$/.test(active?.name || '') ? 'player' : 'gm' })
   const [netrunStartedProjectId, setNetrunStartedProjectId] = useState<string | null>(null)
-  const [returnToGmProjectId, setReturnToGmProjectId] = useState<string | null>(null)
   const [tab, setTab] = useState<'properties'|'visibility'>('properties')
   const [zoom, setZoom] = useState(100)
   const [search, setSearch] = useState('')
@@ -103,7 +102,6 @@ export default function App() {
   const [showForcedDisconnect, setShowForcedDisconnect] = useState(false)
   const [showSuccessfulDisconnect, setShowSuccessfulDisconnect] = useState(false)
   const [runDisconnected, setRunDisconnected] = useState(false)
-  const isIsolatedPlayerProject = mode === 'player' && (project.workspace === 'player' || /— Погружение$/.test(project.name) || !!project.parentProjectId || netrunStartedProjectId !== null || runDisconnected || showSuccessfulDisconnect)
   const [combat, setCombat] = useState<CombatState>({active:false,round:1,participants:[],turnIndex:0,log:[],nodeId:null})
   const [defeatedHostiles, setDefeatedHostiles] = useState<string[]>([])
   const [enemyName, setEnemyName] = useState('Вражеский нетраннер')
@@ -257,7 +255,6 @@ export default function App() {
         const baseName=(data.name||file.name.replace(/\.json$/i,'')).replace(/\s+—\s+PLAYER VIEW$/i,'')
         const importedName=targetMode==='player' ? `${baseName} — Погружение` : `${baseName} — Импорт`
         const imported:Project = {...data,id:importedId,name:importedName,workspace:targetMode,architecture:data.architecture.map(n=>({...n,hidden:targetMode==='player' ? n.id!==importedStart?.id : Boolean(n.hidden),notes:targetMode==='player'?'':(n.notes||'')})),links:data.links,linkDetails:data.linkDetails||{}}
-        if(targetMode==='player') setReturnToGmProjectId(projectStore.projects.find(p=>p.workspace!=='player' && !/— Погружение$/.test(p.name))?.id || null)
         setProjectStore(store=>({...store,activeId:imported.id,projects:[...store.projects,imported]}))
         setSelectedId(imported.architecture[0]?.id || ''); setMode(targetMode); setNetrunStartedProjectId(targetMode==='player'?imported.id:null)
         if(targetMode==='player'){const start=[...imported.architecture].sort((a,b)=>a.level-b.level)[0];setCurrentNodeId('');setDiscoveredNodeIds(start?[start.id]:[]);setNetrunnerLevel(start?.level||1);setNetActions(maxNetActions);setRollLog([]);setCombat({active:false,round:1,participants:[],turnIndex:0,log:[],nodeId:null});setDefeatedHostiles([]);setRunnerHp(20);setRunDisconnected(false)}
@@ -400,42 +397,6 @@ export default function App() {
     setProjectStore(store=>({...store,projects:[...store.projects,subnet]}))
     setShowGenerator(false);setSelectedId(branchId)
     setStatus(`НОВАЯ ВКЛАДКА-ПОДСЕТЬ СОЗДАНА: ${name.trim()} · ПЕРЕХОД ${branchNode.name}`)
-  }
-
-  const startNetrun = () => {
-    // A run spans the root architecture and every subnet. Never initialise a fresh
-    // discovery map merely because the active tab changed to a child/parent project.
-    const isSameRun = netrunStartedProjectId !== null && (
-      project.id === netrunStartedProjectId ||
-      !!project.parentProjectId ||
-      visitedProjectIds.includes(project.id) ||
-      Object.prototype.hasOwnProperty.call(discoveredNodesByProjectRef.current, project.id)
-    )
-    if(isSameRun){
-      const known = discoveredNodesByProjectRef.current[project.id] || discoveredNodesByProject[project.id] || []
-      setMode('player'); setDiscoveredNodeIds(known); setDiscoveredNodesByProject(discoveredNodesByProjectRef.current)
-      setStatus('ВОЗВРАТ К ТЕКУЩЕМУ ПОГРУЖЕНИЮ — ПРОГРЕСС ВСЕХ СЕТЕЙ СОХРАНЁН'); return
-    }
-    const start=[...project.architecture].sort((a,b)=>a.level-b.level)[0]
-    if(!start){setStatus('СНАЧАЛА СОЗДАЙТЕ ИЛИ ЗАГРУЗИТЕ СЕТЬ');return}
-    const initialMap:Record<string,string[]> = {[project.id]:[start.id]}
-    discoveredNodesByProjectRef.current=initialMap;setMode('player');setNetrunStartedProjectId(project.id);setCurrentNodeId('');setNetrunnerLevel(start.level);setDiscoveredNodeIds([start.id]);setDiscoveredNodesByProject(initialMap);setVisitedProjectIds([project.id]);setPendingMoveNodeId(null);setNetActions(maxNetActions);setSelectedId(start.id);setRollLog([]);setCombat({active:false,round:1,participants:[],turnIndex:0,log:[],nodeId:null});setRunnerHp(runnerMaxHp);setShowForcedDisconnect(false);setShowSuccessfulDisconnect(false);setRunDisconnected(false);setDefeatedHostiles([]);setInterfacePenalty(0);setStatus(`ЗАБЕГ НАЧАТ: ПРОЙДИТЕ ВХОД «${start.name}»`)
-  }
-  const finishNetrun = () => {
-    if(mode!=='player') { setStatus('ЗАВЕРШИТЬ ПОГРУЖЕНИЕ МОЖНО ТОЛЬКО В РЕЖИМЕ НЕТРАННЕРА'); return }
-    setShowForcedDisconnect(false)
-    setShowSuccessfulDisconnect(true)
-    setRunDisconnected(true)
-    setNetrunStartedProjectId(null)
-    setCurrentNodeId('')
-    setPendingMoveNodeId(null)
-    setDiscoveredNodeIds([])
-    const clearedMap={...discoveredNodesByProjectRef.current,[project.id]:[]}
-    discoveredNodesByProjectRef.current=clearedMap
-    setDiscoveredNodesByProject(clearedMap)
-    setNetActions(0)
-    setCombat(c=>({...c,active:false,log:['Погружение завершено успешно: нетраннер отключился штатно.',...c.log].slice(0,12)}))
-    setStatus('ПОГРУЖЕНИЕ УСПЕШНО ЗАВЕРШЕНО — СЕССИЯ ЗАКРЫТА')
   }
 
   const startCombat = (hostile:NetNode | null = null, addEnemyRunner = false) => {
@@ -860,12 +821,13 @@ export default function App() {
     <div className="mode-strip">
       <div className="breadcrumb"><span>ПРОЕКТЫ</span><ChevronRight size={13}/><span>АРХИТЕКТУРА СЕТИ</span><ChevronRight size={13}/><b>РЕДАКТОР</b></div>
       <div className="mode-switch">
-        {isIsolatedPlayerProject ? <><span className="mode-label">РЕЖИМ:</span><button className={mode==='player'?'active player':''} disabled><ScanEye size={14}/> НЕТРАННЕР</button><button onClick={()=>{setFreeView(false);setShowForcedDisconnect(false);setShowSuccessfulDisconnect(false);setRunDisconnected(false);setMode('gm');setNetrunStartedProjectId(null);if(returnToGmProjectId){const back=projectStore.projects.find(p=>p.id===returnToGmProjectId);if(back){setProjectStore(store=>({...store,activeId:back.id}));setSelectedId(back.architecture[0]?.id||'')}}else{setProjectStore(store=>({...store,projects:store.projects.map(p=>p.id===project.id?{...p,workspace:'gm',name:p.name.replace(/\s+—\s+Погружение$/,' — Импорт')}:p)}))}setStatus('РЕЖИМ РЕДАКТОРА')}}><Eye size={14}/> РЕДАКТОР</button>{mode==='player'&&<button onClick={runDisconnected?startNetrun:finishNetrun}><ScanEye size={14}/> {runDisconnected?'НОВОЕ ПОГРУЖЕНИЕ':'ЗАВЕРШИТЬ ПОГРУЖЕНИЕ'}</button>}</> : <><span className="mode-label">РЕЖИМ:</span>
-        <button className={mode==='gm'?'active':''} disabled={mode==='gm'} onClick={()=>{setFreeView(false);setMode('gm');setStatus('РЕЖИМ ВЕДУЩЕГО')}}><Eye size={14}/> РЕДАКТОР</button>
-        <label className="mode-load-json" title="Загрузить JSON сети для отдельного погружения"><ScanEye size={14}/> ЗАГРУЗИТЬ JSON ПОГРУЖЕНИЯ<input type="file" accept=".json,application/json" hidden onChange={e=>{loadProject(e.target.files?.[0],'player');e.currentTarget.value=''}}/></label></>}
+        <span className="mode-label">РЕЖИМ:</span>
+        <button className={mode==='gm'?'active':''} disabled={mode==='gm'} onClick={()=>{setFreeView(false);setShowForcedDisconnect(false);setShowSuccessfulDisconnect(false);setRunDisconnected(false);setMode('gm');setNetrunStartedProjectId(null);setStatus('РЕЖИМ ВЕДУЩЕГО')}}><Eye size={14}/> РЕДАКТОР</button>
+        <button className={mode==='player'?'active player':''} disabled={mode==='player'} onClick={()=>{if(mode==='player'){setMode('gm');setNetrunStartedProjectId(null);setStatus('РЕЖИМ ВЕДУЩЕГО')}else{setMode('player');setStatus('РЕЖИМ НЕТРАННЕРА')}}}><ScanEye size={14}/> НЕТРАННЕР</button>
       </div>
     </div>
 
+    <div className="body">
     {visibleNetworkTabs.length>1&&<nav className={`network-tabs ${mode==='player'?'run-tabs':''}`} aria-label="Вкладки сетей">
       <span className="network-tabs-label"><Network size={12}/> {mode==='player'?'СЕТИ ПОГРУЖЕНИЯ':'СЕТИ / ПОДСЕТИ'}</span>
       {visibleNetworkTabs.map((network,index)=><button key={network.id} className={network.id===project.id?'active':''} onClick={()=>activateNetworkTab(network)} title={mode==='player'&&network.id!==project.id?'Переход возможен через связанный узел перехода':network.name}><span className="tab-index">{String(index+1).padStart(2,'0')}</span>{network.name}{network.parentProjectId&&<small>SUBNET</small>}</button>)}
@@ -950,7 +912,7 @@ export default function App() {
           {rollLog.length>0&&<div className="runner-log">{rollLog.map((entry,i)=><div key={`${entry}-${i}`}>{entry}</div>)}</div>}
           <div className="runner-hint">Нажмите на соединённый узел, чтобы перейти туда. Неисследованный узел раскрывается при входе. Перемещение и копирование файлов не расходуют NET-действия; проверка способности Интерфейса обычно расходует 1 действие. Число действий за ход зависит от ранга Интерфейса.</div>
         </div>}
-        <div className="canvas-scroll" ref={canvasScrollRef} onMouseDown={startPan} onWheel={e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();const rect=canvasScrollRef.current?.getBoundingClientRect();if(rect)changeZoom(Math.max(60,Math.min(140,zoom+(e.deltaY<0?10:-10)),),{x:e.clientX-rect.left,y:e.clientY-rect.top})}}}>
+        <div className="canvas-scroll" ref={canvasScrollRef} onMouseDown={startPan} onWheel={e=>{e.preventDefault();const rect=canvasScrollRef.current?.getBoundingClientRect();if(rect)changeZoom(Math.max(60,Math.min(140,zoom+(e.deltaY<0?10:-10))),{x:e.clientX-rect.left,y:e.clientY-rect.top})}}>
           <div className="canvas" ref={canvasRef} style={{zoom:zoom/100,width:Math.max(760,...project.architecture.map(n=>n.x+210)),height:Math.max(760,...project.architecture.map(n=>n.y+130))}}>
             <div className="canvas-grid"/>
             <div className="canvas-watermark">NET<br/>RUNNING<span>///</span></div>
@@ -1012,6 +974,7 @@ export default function App() {
         <div className="right-footer"><div className="status-line"><span className="status-dot"/>{status}</div><div className="version-line">NET-RRUN <span>·</span> LOCAL BUILD 014</div></div>
       </aside>}
     </main>
+    </div>
 
     <footer className="bottom-bar"><div className="bottom-left"><span className="red-square"/> NIGHT CITY NETWORK SERVICES <span className="bottom-muted">/ ВНУТРЕННЯЯ СИСТЕМА</span></div><div className="bottom-center"><span className="keyboard-hint">CTRL</span> + <span className="keyboard-hint">S</span> СОХРАНИТЬ <span className="bottom-sep">|</span> <span className="keyboard-hint">DEL</span> УДАЛИТЬ УЗЕЛ</div><div className="bottom-right"><span className="pulse"/> СИСТЕМА ГОТОВА <span className="bottom-muted">v0.9.22</span></div></footer>
     {showSuccessfulDisconnect&&mode==='player'&&<div className="disconnect-backdrop success-disconnect" role="alertdialog" aria-modal="true" aria-labelledby="success-disconnect-title"><div className="disconnect-modal"><div className="disconnect-noise"/><div className="disconnect-kicker"><span className="disconnect-dot"/> NET-RRUN / NEURAL LINK STABLE</div><div className="disconnect-code">SESSION_CLOSED_0x00</div><h2 id="success-disconnect-title">ПОГРУЖЕНИЕ ЗАВЕРШЕНО</h2><p>Сеанс завершён штатно. Нейросвязь отключена безопасно, а состояние текущего забега очищено. Можно начать новое погружение, когда будете готовы.</p><div className="disconnect-readout"><span>RUNNER</span><b>{runnerName.trim()||'Нетраннер'}</b><span>VITAL STATUS</span><b className="success-value">{runnerHp} / {runnerMaxHp} HP</b><span>SESSION</span><b className="success-value">SUCCESSFULLY CLOSED</b></div><button onClick={()=>{setShowSuccessfulDisconnect(false);setStatus('ГОТОВ К НОВОМУ ПОГРУЖЕНИЮ')}}>ПОДТВЕРДИТЬ ЗАВЕРШЕНИЕ</button></div></div>}
